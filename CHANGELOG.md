@@ -6,6 +6,29 @@ full notes are on the [releases page](https://github.com/vita-recomps/ss-delta/r
 
 ## Unreleased
 
+* **Vita saves with several slots import whole.** The game keeps three
+  character save slots and one system save; an imported save with slots 1
+  and 3 in use used to come in as slot 1 only, slot 3 silently dropped.
+  Now every slot the source carries comes in, into the slot it came from
+  (a single-slot save still goes into slot 1), each with its slot record,
+  the saves as they were kept in save-backups. The Android settings menu's
+  **Import a Vita save** takes the same folder or .zip as before.
+
+* **Setup missing-update guard and failed-build recovery**: importing a base
+  dump without the required 1.30 update now reports the missing version before
+  downloading firmware, removes an unsupported `eboot.bin` if the version check
+  fails, and no longer leaves a half-installed folder that skips the importer
+  and launches on the JIT. The desktop setup log now wraps long lines instead
+  of clipping them horizontally.
+
+* **Outdated recompiled `eboot` guard** ([#62](https://github.com/vita-recomps/ss-delta/issues/62)):
+  when `ss-delta` loads a recompiled `eboot` module that is missing current
+  `overrides/eboot.json` fixes (such as after an in-place desktop update without
+  rebuilding via `--install`), it now logs a warning listing the missing fixes
+  and automatically falls back from `960×544` (`ResoDown 0`) to retail
+  `720×408` (`ResoDown 1`) if `graphics_pool` is absent, preventing journal and
+  Librom page-transition out-of-memory crashes.
+
 * **Japanese interface**: select **日本語** in desktop or Android setup, or
   under **Game → Menu language** in the settings menu. Setup also selects
   Japanese automatically on Japanese-language systems. The menu language can
@@ -21,6 +44,21 @@ full notes are on the [releases page](https://github.com/vita-recomps/ss-delta/r
   recognizes the May 2024 rePatch ZIP and ZIPs made by the converter.
   Confirming the import selects Russian for the next launch.
   [Installation and credits](docs/MODS.md#djonmarvel-russian-translation-eu-130).
+
+* **Online Ad Hoc Play without a VPN, through EasyTier.** `network = online`
+  runs EasyTier in no-tun mode inside the game, with a loopback bridge under
+  Vita3K's P2P sockets; players share a room code and need no VPN and no
+  virtual network card. See [docs/EASYTIER.md](docs/EASYTIER.md). It needs the
+  `easytier_ffi` library next to the game (`tools/build-easytier-ffi.py`), and
+  on Android inside the APK: `--android` cross-compiles it with the NDK, the
+  release workflow packs it, and `tools/build-android-apk.sh` builds the whole
+  APK locally in one command. The local build needs an NDK r27 or newer
+  (the fork builds Android with NDK 29.0.14206865; r26's libc++ has no
+  `std::ranges::to`, and the C++ build stops in `util/src/string_utils.cpp`).
+  The `--android` cross build drives plain cargo instead of cargo-ndk and sets
+  `BINDGEN_EXTRA_CLANG_ARGS` with a versioned android triple: kcp-sys's bindgen
+  gets the bare `aarch64-linux-android`, which the NDK's sysroot rejects since
+  r26 ("Unversioned target triples are not supported!").
 
 ## 0.7.2 (2026-12-02)
 

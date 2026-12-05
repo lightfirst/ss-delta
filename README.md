@@ -26,7 +26,7 @@
 **[Download the latest release](https://github.com/vita-recomps/ss-delta/releases/latest)** ·
 [Project site](https://vita-recomps.github.io/ss-delta/) ·
 [Installation guide](docs/INSTALLING.md) ·
-[Online play](docs/ONLINE-PLAY.md) ·
+[Online play](docs/ONLINE-PLAY.md) · [EasyTier online](docs/EASYTIER.md) ·
 [Mods](docs/MODS.md) ·
 [Changelog](CHANGELOG.md) ·
 [Build from source](docs/BUILDING.md) ·
@@ -54,8 +54,9 @@ The whole game plays on native code, without a JIT, from the opening to the
 ending: every quest map and the story up to the final battle render
 correctly on AMD and NVIDIA GPUs, the final battle has been won and its
 ending plays correctly (on an AMD GPU), the add-ons are unlocked, and Ad Hoc
-Play works between copies on one PC, across a LAN and over a VPN
-([compatibility](docs/06-compatibility.md), [online play](docs/ONLINE-PLAY.md)).
+Play works between copies on one PC, across a LAN, over a VPN, and without a
+VPN through EasyTier ([compatibility](docs/06-compatibility.md),
+[online play](docs/ONLINE-PLAY.md), [EasyTier](docs/EASYTIER.md)).
 
 Since 0.4.0 it runs on four platforms, each natively at 60 fps:
 
@@ -197,7 +198,9 @@ MIT ([LICENSE](LICENSE)), except `patches/vita3k/`, which are changes to
 Vita3K, and `tools/texture-hashes.py`, which translates Vita3K's texture
 hashing. Like Vita3K, these are under the GNU GPL version 2 or later
 ([COPYING.GPL-2.0](COPYING.GPL-2.0)). The Vita3K fork (`third_party/vita3k`)
-is GPL-2.0-or-later.
+is GPL-2.0-or-later. Online play loads EasyTier's `easytier-ffi` at run
+time; EasyTier is LGPL-3.0 and is not part of this repository
+([EASYTIER](docs/EASYTIER.md)).
 
 ## Screenshots
 

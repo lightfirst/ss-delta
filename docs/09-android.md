@@ -1188,10 +1188,11 @@ The owner saw PC leftovers in the Android menu, such as F-key mentions.
 * `SettingSpec::desktop_only` keeps these out of Android's settings file
   and menu, while their defaults still apply: window scale; fullscreen
   (whose help names F11, Alt+Enter and F12); the Vulkan validation layer
-  (the PC's Vulkan SDK); and ss-delta's network mode and per-player
-  gamepad.
-* Android's network mode stays `lan`, its default there: a phone runs
-  one copy of the game, so `local` can't happen.
+  (the PC's Vulkan SDK); and ss-delta's per-player gamepad. The network
+  mode used to be hidden too; it is not any more, see
+  [Online play on Android](#online-play-on-android-2026-12-02).
+* Android's network mode defaults to `lan`: a phone runs one copy of the
+  game, so `local` can't happen. `online` is a choice in the menu.
 
 **Changed for Android:**
 
@@ -1212,6 +1213,35 @@ The owner saw PC leftovers in the Android menu, such as F-key mentions.
 
 Checked on the Thor in a test package, page by page. The PC's settings
 file keeps its desktop settings.
+
+### Online play on Android (2026-12-02)
+
+`network = online` ([EASYTIER](EASYTIER.md)) needs no code of its own on
+Android: the game is `libss-delta.so` in the APK's native library
+folder, so `libeasytier_ffi.so` goes beside it and is loaded with
+`dlopen`, like the PC's copy. Two things were added:
+
+* `tools/build-easytier-ffi.py --android` cross-compiles `easytier-ffi`
+  with the NDK's clang wrappers into `build/easytier-android/arm64-v8a/`,
+  with `-Wl,-z,max-page-size=16384` for the 16 KiB pages of Android 15.
+  Plain cargo, no cargo-ndk: the script also sets `BINDGEN_EXTRA_CLANG_ARGS`
+  with a versioned android triple, because kcp-sys hands bindgen the bare
+  `aarch64-linux-android`, which the NDK's sysroot rejects since r26
+  (`sys/cdefs.h`: "Unversioned target triples are not supported!").
+* `add_game` copies that library into `bin/` (its `EASYTIER_FFI_DIR`
+  step now runs on Android too, before the branch returns), so the
+  release workflow's jniLibs loop packs it with `libss-delta.so`. The
+  workflow builds the FFI before the CMake configure step.
+* `tools/build-android-apk.sh` runs all of it locally — the FFI, the
+  CMake build and the Gradle packaging, in the workflow's order, with
+  `--debug` for a debuggable APK and `--install` for adb.
+
+The settings are the Multiplayer page's, as on a PC, or
+`Android/data/io.github.vitarecomps.ssdelta/files/ss-delta.ini`; the
+network mode's Android default stays `lan`. Nothing here has been run on
+a device: the FFI's cross-compilation, the library's presence in the APK
+and a two-player session over EasyTier are all untested, and the first
+test is the next step.
 
 ## On-screen controls (2026-11-21)
 
@@ -1427,3 +1457,23 @@ Phase 14 in [03-plan](03-plan.md): **14g, the setup on the device
 before it. The probe over adb is done (above: 29 min on the Thor, the
 same modules as the PC). Next, the tools inside the APK. Then the Black
 Rite on the trigger, seen in play.
+
+### The save import's several slots (2026-12-04)
+
+The game keeps three character save slots and one system save (system.bin,
+shared by the slots), a slot's save in its own datag000<slot>.bin. The
+import read the whole source but took one save out of it - datag0001.bin
+when the source held it, whatever was there alone otherwise - so a Vita
+save with slots 1 and 3 in use came in as slot 1 only, slot 3 silently
+dropped, and a source without datag0001.bin but two other slots was
+rejected outright ("holds several saves; import a folder with one"). Now
+every datag000<n>.bin the source carries comes in, into the slot it came
+from: a save with slots 1 and 3 comes back as slots 1 and 3 (slot 2 stays
+empty), a source with a single save still goes into the --slot the caller
+picks (the Android picker passes none, so 1). The save folder as it was
+still goes to save-backups first, each slot gets its SlotParam record, and
+system.bin comes with the save when the game's folder has none.
+
+The release workflow applies the fork patches (`tools/apply-fork-patches.py`,
+0043-0044, idempotent) to the vita3k submodule before it builds, and the
+submodule now points at the commit (ff4f455) the patches assume.

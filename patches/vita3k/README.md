@@ -8,3 +8,7 @@ Our commits on top of upstream Vita3K, exported from `third_party/vita3k`
 Base: upstream `b75d5e62` (see [D5](../../docs/decisions.md)). To rebuild the
 fork from scratch: clone upstream with submodules, check out the base,
 create branch `ss-delta`, then `git am patches/vita3k/*.patch`.
+
+`0043-ss-delta-EasyTier-online-play.patch` was written against the `games`
+branch at `ae1dd907` (the commit the submodule points at), not against the
+upstream base. Apply it after the series above.

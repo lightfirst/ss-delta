@@ -1,0 +1,370 @@
+From f841403c0fe1b709c91ad321ea8cce4b21cd660a Mon Sep 17 00:00:00 2001
+From: Z User <z@container>
+Date: Fri, 4 Dec 2026 05:12:40 +0000
+Subject: ss-delta: import a Vita save from the settings menu on Android
+
+Android keeps other apps, file managers included, out of the game's folder, so a
+save from a Vita could only come in through the launcher's long-press shortcut.
+The settings menu's Game page now has "Import a Vita save" on Android, first on
+the page: the system file picker (SaveImportActivity, as the shortcut uses it),
+then the game's own --import-save as a front-end step, which keeps the save it
+replaces in save-backups. Started from the game, the result dialog returns to
+the game instead of the launcher.
+---
+ .../vitarecomps/frontend/GameActivity.java    |  4 ++
+ .../frontend/SaveImportActivity.java          | 15 ++--
+ vita3k/game-frontend/menu_i18n.cpp            | 20 ++++++
+ vita3k/game-frontend/settings_menu.cpp        |  7 ++
+ vita3k/games/ss-delta/main.cpp                |  7 +-
+ vita3k/games/ss-delta/saves.cpp               | 69 +++++++++++--------
+ vita3k/games/ss-delta/saves.h                 | 17 ++---
+ 7 files changed, 97 insertions(+), 42 deletions(-)
+
+diff --git a/vita3k/game-frontend/android/src/main/java/io/github/vitarecomps/frontend/GameActivity.java b/vita3k/game-frontend/android/src/main/java/io/github/vitarecomps/frontend/GameActivity.java
+index 81a905c..3740158 100644
+--- a/vita3k/game-frontend/android/src/main/java/io/github/vitarecomps/frontend/GameActivity.java
++++ b/vita3k/game-frontend/android/src/main/java/io/github/vitarecomps/frontend/GameActivity.java
+@@ -128,6 +128,10 @@ public class GameActivity extends SDLActivity implements InputManager.InputDevic
+             runOnUiThread(() -> ImportDiagnostics.share(this));
+         else if ("controls".equals(action))
+             runOnUiThread(this::openTouchEditor);
++        else if ("import_save".equals(action))
++            // the settings menu's "Import a Vita save": the system file picker, as the launcher's
++            // shortcut does it (Android keeps file managers out of the game's folder)
++            runOnUiThread(() -> startActivity(new Intent(this, SaveImportActivity.class).putExtra(SaveImportActivity.EXTRA_FROM_GAME, true)));
+     }
+ 
+     private void openTouchEditor() {
+diff --git a/vita3k/game-frontend/android/src/main/java/io/github/vitarecomps/frontend/SaveImportActivity.java b/vita3k/game-frontend/android/src/main/java/io/github/vitarecomps/frontend/SaveImportActivity.java
+index 31fbfdf..bcb431f 100644
+--- a/vita3k/game-frontend/android/src/main/java/io/github/vitarecomps/frontend/SaveImportActivity.java
++++ b/vita3k/game-frontend/android/src/main/java/io/github/vitarecomps/frontend/SaveImportActivity.java
+@@ -45,19 +45,24 @@ import java.nio.charset.StandardCharsets;
+ public class SaveImportActivity extends Activity {
+     private static final String TAG = "SaveImport";
+     private static final int REQUEST_FOLDER = 1, REQUEST_ZIP = 2, REQUEST_STEP = 3;
++    /** Started from the game's settings menu (GameActivity.onMenuAction), not the launcher's shortcut. */
++    public static final String EXTRA_FROM_GAME = "from_game";
+ 
+     private File copied; // a picked folder's copy in the cache
++    private boolean fromGame;
+ 
+     @Override
+     protected void onCreate(Bundle savedInstanceState) {
+         super.onCreate(savedInstanceState);
++        fromGame = getIntent() != null && getIntent().getBooleanExtra(EXTRA_FROM_GAME, false);
+         if (savedInstanceState != null)
+             return;
+         new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+             .setTitle("Import a Vita save")
+             .setMessage("Pick a decrypted save of this game (from a Vita with VitaShell or Apollo, or from a PC "
+-                + "copy): its folder, or a .zip of it.\n\nA save in the same slot is replaced; the saves as they "
+-                + "were are kept in the game's save-backups folder.")
++                + "copy): its folder, or a .zip of it.\n\nA save with several slots in use (the game's three "
++                + "character slots) comes in as the slots it carries; a single-slot save goes into slot 1. "
++                + "The saves as they were are kept in the game's save-backups folder.")
+             .setCancelable(false)
+             .setPositiveButton("Folder…", (d, w) -> pickFolder())
+             .setNeutralButton(".zip file…", (d, w) -> pickZip())
+@@ -184,8 +189,10 @@ public class SaveImportActivity extends Activity {
+             .setTitle(ok ? "Save imported" : "No save imported")
+             .setMessage(text)
+             .setCancelable(false)
+-            .setPositiveButton("Play", (d, w) -> {
+-                startActivity(new Intent(this, SetupActivity.class));
++            .setPositiveButton(fromGame ? "Back to game" : "Play", (d, w) -> {
++                // from the game's menu: GameActivity is still behind this one, paused
++                if (!fromGame)
++                    startActivity(new Intent(this, SetupActivity.class));
+                 finish();
+             })
+             .setNegativeButton("Close", (d, w) -> finish())
+diff --git a/vita3k/game-frontend/menu_i18n.cpp b/vita3k/game-frontend/menu_i18n.cpp
+index 14f0ef4..0eda008 100644
+--- a/vita3k/game-frontend/menu_i18n.cpp
++++ b/vita3k/game-frontend/menu_i18n.cpp
+@@ -138,6 +138,8 @@ MenuTranslations build_frontend_translations() {
+         { "android.driver.help", "Importer une archive ZIP de pilote Vulkan personnalisé (ex. Turnip) ; sélectionnez-le dans Pilote GPU et redémarrez." },
+         { "android.diagnostic.title", "Partager le diagnostic" },
+         { "android.diagnostic.help", "Partager les journaux d'installation et d'exécution avec les infos de l'appareil et de l'application." },
++        { "android.import_save.title", "Importer une sauvegarde Vita" },
++        { "android.import_save.help", "Choisir une sauvegarde déchiffrée (dossier ou .zip de VitaShell ou Apollo) et la copier dans le jeu ; celle qu'elle remplace est conservée dans save-backups." },
+ 
+         { "setting.display.scale.title", "Résolution" },
+         { "setting.display.scale.help", "Résolution interne en multiple des 960x544 de la Vita (1-8, valeurs décimales admises)." },
+@@ -338,6 +340,8 @@ MenuTranslations build_frontend_translations() {
+         { "android.driver.help", "Importa un paquete ZIP de controlador Vulkan personalizado (ej. Turnip); selecciónalo en Controlador GPU y reinicia." },
+         { "android.diagnostic.title", "Compartir diagnóstico" },
+         { "android.diagnostic.help", "Comparte los registros de instalación y ejecución con los datos del dispositivo y la aplicación." },
++        { "android.import_save.title", "Importar partida de Vita" },
++        { "android.import_save.help", "Elige una partida descifrada (carpeta o .zip de VitaShell o Apollo) y cópiala en el juego; la que reemplaza se conserva en save-backups." },
+ 
+         { "setting.display.scale.title", "Resolución" },
+         { "setting.display.scale.help", "Resolución interna como múltiplo de los 960x544 de Vita (1-8, admite decimales)." },
+@@ -538,6 +542,8 @@ MenuTranslations build_frontend_translations() {
+         { "android.driver.help", "Eigenes Vulkan-Treiber-ZIP (z. B. Turnip) importieren; danach unter GPU-Treiber wählen und neu starten." },
+         { "android.diagnostic.title", "Diagnosebericht teilen" },
+         { "android.diagnostic.help", "Setup- und Laufzeitprotokolle zusammen mit Geräte- und App-Daten teilen." },
++        { "android.import_save.title", "Vita-Spielstand importieren" },
++        { "android.import_save.help", "Einen entschlüsselten Spielstand (Ordner oder .zip aus VitaShell oder Apollo) wählen und ins Spiel kopieren; der ersetzte Spielstand bleibt in save-backups." },
+ 
+         { "setting.display.scale.title", "Auflösung" },
+         { "setting.display.scale.help", "Interne Auflösung als Vielfaches der Vita-960x544 (1-8, Kommazahlen erlaubt)." },
+@@ -738,6 +744,8 @@ MenuTranslations build_frontend_translations() {
+         { "android.driver.help", "Importa uno ZIP di driver Vulkan personalizzato (es. Turnip); selezionalo in Driver GPU e riavvia." },
+         { "android.diagnostic.title", "Condividi diagnostica" },
+         { "android.diagnostic.help", "Condividi i log di configurazione ed esecuzione con i dettagli di dispositivo e app." },
++        { "android.import_save.title", "Importa salvataggio Vita" },
++        { "android.import_save.help", "Scegli un salvataggio decriptato (cartella o .zip da VitaShell o Apollo) e copialo nel gioco; quello sostituito resta in save-backups." },
+ 
+         { "setting.display.scale.title", "Risoluzione" },
+         { "setting.display.scale.help", "Risoluzione interna come multiplo dei 960x544 di Vita (1-8, valori decimali ammessi)." },
+@@ -938,6 +946,8 @@ MenuTranslations build_frontend_translations() {
+         { "android.driver.help", "Importa um pacote ZIP de driver Vulkan personalizado (ex.: Turnip); selecione-o em Driver GPU e reinicie." },
+         { "android.diagnostic.title", "Compartilhar diagnóstico" },
+         { "android.diagnostic.help", "Compartilha logs de instalação e execução com dados do dispositivo e do aplicativo." },
++        { "android.import_save.title", "Importar save do Vita" },
++        { "android.import_save.help", "Escolha um save descriptografado (pasta ou .zip do VitaShell ou Apollo) e copie para o jogo; o save substituído fica em save-backups." },
+ 
+         { "setting.display.scale.title", "Resolução" },
+         { "setting.display.scale.help", "Resolução interna como múltiplo de 960x544 do Vita (1-8, permite frações)." },
+@@ -1138,6 +1148,8 @@ MenuTranslations build_frontend_translations() {
+         { "android.driver.help", "匯入自訂 Vulkan 驅動程式 ZIP（例如 Turnip）；接著在「GPU 驅動程式」中選取並重新啟動。" },
+         { "android.diagnostic.title", "分享診斷報告" },
+         { "android.diagnostic.help", "分享安裝與執行紀錄以及裝置與應用程式資訊。" },
++        { "android.import_save.title", "匯入 Vita 存檔" },
++        { "android.import_save.help", "選擇已解密的存檔（VitaShell 或 Apollo 匯出的資料夾或 .zip）並複製進遊戲；被取代的存檔會保留在 save-backups。" },
+ 
+         { "setting.display.scale.title", "解析度" },
+         { "setting.display.scale.help", "內部渲染解析度，以 Vita 960x544 的倍數計算（1-8，支援小數）。" },
+@@ -1338,6 +1350,8 @@ MenuTranslations build_frontend_translations() {
+         { "android.driver.help", "导入自定义 Vulkan 驱动 ZIP（如 Turnip）；随后在“GPU 驱动”中选择并重启生效。" },
+         { "android.diagnostic.title", "分享诊断报告" },
+         { "android.diagnostic.help", "分享安装与运行日志以及设备和应用信息。" },
++        { "android.import_save.title", "导入 Vita 存档" },
++        { "android.import_save.help", "选择已解密的存档（VitaShell 或 Apollo 导出的文件夹或 .zip）并复制进游戏；被替换的存档会保留在 save-backups。" },
+ 
+         { "setting.display.scale.title", "分辨率" },
+         { "setting.display.scale.help", "内部渲染分辨率，按 Vita 960x544 的倍数计算（1-8，支持小数）。" },
+@@ -1538,6 +1552,8 @@ MenuTranslations build_frontend_translations() {
+         { "android.driver.help", "사용자 지정 Vulkan 드라이버 ZIP(예: Turnip)을 가져옵니다. 이후 GPU 드라이버에서 선택하고 재시작하세요." },
+         { "android.diagnostic.title", "진단 보고서 공유" },
+         { "android.diagnostic.help", "설치 및 실행 로그와 기기/앱 정보를 함께 공유합니다." },
++        { "android.import_save.title", "Vita 세이브 가져오기" },
++        { "android.import_save.help", "복호화된 세이브(VitaShell 또는 Apollo에서 내보낸 폴더나 .zip)를 선택해 게임에 복사합니다. 바뀐 세이브는 save-backups에 보관됩니다." },
+ 
+         { "setting.display.scale.title", "해상도" },
+         { "setting.display.scale.help", "Vita 기본 960x544 기준 내부 해상도 배율(1-8, 소수 가능)." },
+@@ -1732,6 +1748,8 @@ MenuTranslations build_frontend_translations() {
+         { "android.driver.help", "Выберите ZIP с драйвером Vulkan (например, Turnip), затем выберите его в пункте «Видеодрайвер» и перезапустите игру." },
+         { "android.diagnostic.title", "Поделиться диагностикой" },
+         { "android.diagnostic.help", "Отправить журналы установки и игры вместе со сведениями об устройстве и приложении." },
++        { "android.import_save.title", "Импортировать сохранение Vita" },
++        { "android.import_save.help", "Выберите расшифрованное сохранение (папку или .zip из VitaShell или Apollo) и скопируйте его в игру; заменённое сохранение останется в save-backups." },
+         { "setting.display.scale.title", "Разрешение" },
+         { "setting.display.scale.help", "Масштаб внутреннего разрешения относительно экрана Vita 960×544 (от 1 до 8, допускаются дробные значения)." },
+         { "setting.display.window_scale.title", "Размер окна" },
+@@ -1919,6 +1937,8 @@ MenuTranslations build_frontend_translations() {
+         { "android.driver.help", "Vulkanドライバー（Turnipなど）のZIPを選びます。読み込み後、「GPUドライバー」で選んでゲームを再起動してください。" },
+         { "android.diagnostic.title", "診断情報を共有" },
+         { "android.diagnostic.help", "セットアップとゲームのログを、端末情報やアプリ情報と一緒に共有します。" },
++        { "android.import_save.title", "Vitaセーブデータを読み込む" },
++        { "android.import_save.help", "復号済みセーブデータ（VitaShellやApolloで取り出したフォルダや.zip）を選び、ゲームにコピーします。置き換えられたセーブデータはsave-backupsに残ります。" },
+         { "setting.display.scale.title", "解像度倍率" },
+         { "setting.display.scale.help", "Vitaの画面解像度（960×544）を基準に描画倍率を設定します（1～8倍、小数可）。" },
+         { "setting.display.window_scale.title", "ウィンドウ倍率" },
+diff --git a/vita3k/game-frontend/settings_menu.cpp b/vita3k/game-frontend/settings_menu.cpp
+index c867280..5afe3ac 100644
+--- a/vita3k/game-frontend/settings_menu.cpp
++++ b/vita3k/game-frontend/settings_menu.cpp
+@@ -369,6 +369,13 @@ SettingsMenu::SettingsMenu(const IniLayout &layout, const Values &values, const
+         };
+         if (section.name == "controls")
+             action("controls", "Edit touch layout", "Move, resize, and configure on-screen controls over the game.");
++        // Android keeps other apps (file managers too) out of the game's folder, so a save from a Vita
++        // can only come in through the system's own file picker (SaveImportActivity). First on the
++        // page: an action, not a setting, and the one a player coming from a Vita looks for.
++        if (section.name == "game") {
++            action("import_save", "Import a Vita save", "Pick a decrypted save (a folder or a .zip from VitaShell or Apollo) and copy it into the game; the save it replaces is kept in save-backups.");
++            std::rotate(page.rows.begin(), page.rows.end() - 1, page.rows.end());
++        }
+         if (section.name == "debug") {
+             action("driver", "Import driver ZIP", "Import a custom Vulkan driver ZIP (e.g. Turnip); select it under GPU driver and restart to apply.");
+             action("diagnostic", "Share diagnostic report", "Share existing setup/runtime logs with device and application details.");
+diff --git a/vita3k/games/ss-delta/main.cpp b/vita3k/games/ss-delta/main.cpp
+index e7d299f..394f6f1 100644
+--- a/vita3k/games/ss-delta/main.cpp
++++ b/vita3k/games/ss-delta/main.cpp
+@@ -1094,7 +1094,9 @@ struct SaveCommand {
+ 
+ int main(int argc, char *argv[]) {
+     // the game's own command line, besides the frontend's (game-frontend/frontend.cpp):
+-    //   --import-save <folder|zip> copy a save (decrypted, e.g. from a Vita) in, keeping the old one
++    //   --import-save <folder|zip> copy a save (decrypted, e.g. from a Vita) in, keeping the old one:
++    //                              a source with several saves (slots 1 and 3 in use) comes back as the
++    //                              slots it carries, a single one goes into --slot
+     //   --export-save <folder>     copy a save out
+     //   --slot <1-3>               the game's save slot for the two above (default 1)
+     //   --quiet                    no message box for the two above (the result is in the log)
+@@ -1135,7 +1137,8 @@ int main(int argc, char *argv[]) {
+     profile.icon_resource = true;
+     profile.usage = "Saves (then quit):\n"
+                     "  --import-save <folder|zip>  copy a decrypted Vita save (e.g. from a Vita) in, keeping the\n"
+-                    "                              old one in ss-delta/save-backups/\n"
++                    "                              old one in ss-delta/save-backups/; a source with several saves\n"
++                    "                              (slots 1 and 3 in use) comes back as the slots it carries\n"
+                     "  --export-save <folder>      copy a save out\n"
+                     "  --slot <1-3>                the game's save slot for the two above (default 1)\n"
+                     "  --quiet                     no message box for the two above (the result is in the log)\n"
+diff --git a/vita3k/games/ss-delta/saves.cpp b/vita3k/games/ss-delta/saves.cpp
+index fa32093..a520887 100644
+--- a/vita3k/games/ss-delta/saves.cpp
++++ b/vita3k/games/ss-delta/saves.cpp
+@@ -26,6 +26,7 @@
+ #include <algorithm>
+ #include <array>
+ #include <cctype>
++#include <cstdlib>
+ #include <cstring>
+ #include <ctime>
+ #include <iterator>
+@@ -181,10 +182,6 @@ bool copy_save_to_user(const fs::path &vita_fs, const std::string &from_user, co
+ }
+ 
+ bool import_save(const fs::path &vita_fs, const fs::path &source, int slot, const fs::path &backup_dir, std::string &message) {
+-    if (slot < 1 || slot > MAX_SLOT) {
+-        message = fmt::format("there is no slot {}: the game has slots 1 to {}", slot, MAX_SLOT);
+-        return false;
+-    }
+     Found found;
+     if (fs::is_directory(source)) {
+         if (!read_folder(source, found, message))
+@@ -196,29 +193,38 @@ bool import_save(const fs::path &vita_fs, const fs::path &source, int slot, cons
+         message = fs_utils::path_to_utf8(source) + " is neither a folder nor a zip file";
+         return false;
+     }
+-    // the save to import: datag0001, or the only datag file there is
+-    std::string source_data;
+-    if (found.contains("datag0001.bin"))
+-        source_data = "datag0001";
+-    else {
+-        for (const auto &[name, data] : found) {
+-            if (!name.starts_with("datag") || !name.ends_with(".bin"))
+-                continue;
+-            if (!source_data.empty()) {
+-                message = fs_utils::path_to_utf8(source) + " holds several saves (" + source_data + ", " + name.substr(0, 9)
+-                    + "); import a folder with one";
+-                return false;
+-            }
+-            source_data = name.substr(0, 9);
++
++    // the saves the source carries, by the slot each datag file came from: a Vita save with slots 1
++    // and 3 in use holds datag0001.bin and datag0003.bin (and system.bin, shared by the slots)
++    struct SourceSave {
++        std::string bin, bak; // the names' stems ("datag0003"), bak empty when the source has none
++    };
++    std::map<int, SourceSave> saves;
++    for (const auto &[name, data] : found) {
++        if (!name.starts_with("datag") || !name.ends_with(".bin"))
++            continue;
++        const int from = std::atoi(name.substr(5, 4).c_str());
++        if (from < 1 || from > MAX_SLOT) {
++            message = fmt::format("{} holds {} ({} bytes): the game has slots 1 to {}", fs_utils::path_to_utf8(source),
++                name.substr(0, 9), data.size(), MAX_SLOT);
++            return false;
+         }
++        saves[from].bin = name.substr(0, 9);
++        if (found.contains(name.substr(0, 9) + ".bak"))
++            saves[from].bak = name.substr(0, 9);
+     }
+-    if (source_data.empty()) {
++    if (saves.empty()) {
+         message = "no datag0001.bin of " + std::to_string(DATA_SIZE) + " bytes in " + fs_utils::path_to_utf8(source)
+             + " (is it a Soul Sacrifice Delta 1.30 save, decrypted?)";
+         return false;
+     }
+-    const auto &data_bin = found.at(source_data + ".bin");
+-    const auto &data_bak = found.contains(source_data + ".bak") ? found.at(source_data + ".bak") : data_bin;
++    // one save goes into the slot the caller asked for; several keep their own numbers, each into
++    // the slot it came from (a save with slots 1 and 3 comes back as slots 1 and 3, 2 stays empty)
++    const bool keep_numbers = saves.size() > 1;
++    if (!keep_numbers && (slot < 1 || slot > MAX_SLOT)) {
++        message = fmt::format("there is no slot {}: the game has slots 1 to {}", slot, MAX_SLOT);
++        return false;
++    }
+ 
+     const fs::path dir = save_dir(vita_fs);
+     // the save folder as it is goes to the backup folder first
+@@ -232,12 +238,19 @@ bool import_save(const fs::path &vita_fs, const fs::path &source, int slot, cons
+         message = "the save folder as it was is in " + fs_utils::path_to_utf8(backup) + "; ";
+     }
+     fs::create_directories(dir);
+-    const auto param = slot_param(slot);
+-    if (!write_file(dir / data_name(slot, ".bin"), data_bin.data(), data_bin.size())
+-        || !write_file(dir / data_name(slot, ".bak"), data_bak.data(), data_bak.size())
+-        || !write_file(dir / fmt::format("SlotParam_{}.bin", slot), &param, sizeof(param))) {
+-        message += "writing the save failed";
+-        return false;
++    std::string imported;
++    for (const auto &[from, names] : saves) {
++        const int to = keep_numbers ? from : slot;
++        const auto &data_bin = found.at(names.bin + ".bin");
++        const auto &data_bak = !names.bak.empty() ? found.at(names.bak + ".bak") : data_bin;
++        const auto param = slot_param(to);
++        if (!write_file(dir / data_name(to, ".bin"), data_bin.data(), data_bin.size())
++            || !write_file(dir / data_name(to, ".bak"), data_bak.data(), data_bak.size())
++            || !write_file(dir / fmt::format("SlotParam_{}.bin", to), &param, sizeof(param))) {
++            message += "writing the save failed";
++            return false;
++        }
++        imported += fmt::format("{}{}", imported.empty() ? "" : ", ", to);
+     }
+     // system.bin is shared by the slots: the one there stays; a source's is used when there is none
+     if (!fs::exists(dir / "system.bin") && found.contains("system.bin")) {
+@@ -248,7 +261,7 @@ bool import_save(const fs::path &vita_fs, const fs::path &source, int slot, cons
+             return false;
+         }
+     }
+-    message += fmt::format("imported into slot {} ({})", slot, fs_utils::path_to_utf8(dir));
++    message += fmt::format("imported into slot{} {} ({})", keep_numbers ? "s" : "", imported, fs_utils::path_to_utf8(dir));
+     return true;
+ }
+ 
+diff --git a/vita3k/games/ss-delta/saves.h b/vita3k/games/ss-delta/saves.h
+index de218da..1d17efc 100644
+--- a/vita3k/games/ss-delta/saves.h
++++ b/vita3k/games/ss-delta/saves.h
+@@ -16,10 +16,9 @@
+ // 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+ 
+ // The game's save on the PC: ux0:user/<user>/savedata/<title>/ (PCSA00152 US, PCSF00532 EU, PCSD00079 AS) in the
+-// Vita file system holds
+-// datag0001.bin and system.bin, each with a .bak copy, unencrypted, plus Vita3K's record of the
+-// game's save slot 1 (SlotParam_1.bin). A save decrypted on a Vita (VitaShell, Apollo) has the
+-// same four files.
++// Vita file system holds datag0001.bin, datag0002.bin and datag0003.bin (the game's three save slots; empty
++// slots have no file), system.bin, each with a .bak copy, unencrypted, plus Vita3K's record of each slot in
++// use (SlotParam_<slot>.bin). A save decrypted on a Vita (VitaShell, Apollo) has the datag and system files.
+ #pragma once
+ 
+ #include <util/fs.h>
+@@ -39,10 +38,12 @@ void set_save_title(const std::string &title_id);
+ // that user has none yet. Returns false with the reason in `message` on an error.
+ bool copy_save_to_user(const fs::path &vita_fs, const std::string &from_user, const std::string &to_user, std::string &message);
+ 
+-// The game has three save slots. Copies a save into slot `slot` (1-3) from a folder or a .zip that
+-// holds a datag<n>.bin (in any subfolder; .bak copies and system.bin optional). The save folder as
+-// it was goes to `backup_dir`/<date and time>/ first. system.bin, shared by the slots, is kept if
+-// there is one. Returns false with the reason in `message`.
++// Copies a save (or every save in it) into the game's slots from a folder or a .zip that holds
++// datag<n>.bin files (in any subfolder; .bak copies and system.bin optional). A source with one
++// save goes into slot `slot` (1-3); one with several keeps its own numbers: a Vita save with
++// slots 1 and 3 in use comes back as slots 1 and 3, slot 2 stays empty. The save folder as it was
++// goes to `backup_dir`/<date and time>/ first. system.bin, shared by the slots, is kept if there
++// is one. Returns false with the reason in `message`.
+ bool import_save(const fs::path &vita_fs, const fs::path &source, int slot, const fs::path &backup_dir, std::string &message);
+ 
+ // Copies the save in slot `slot` to the folder `dest`, as datag0001 plus system.bin.
+-- 
+2.47.3
+

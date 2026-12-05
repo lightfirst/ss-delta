@@ -3,3 +3,4 @@
 *.bat text eol=crlf
 # the packaged folder's README.txt (game.json dist_readme), read in Notepad
 docs/dist-readme.txt text eol=crlf
+*.patch -text
