@@ -59,6 +59,13 @@ jobs:
         with:
           submodules: recursive
 
+
+      # ss-delta's own work on the vita3k fork (EasyTier's online play, the Android save
+      # import), kept as patches over the submodule's commit
+      - name: Fork patches (EasyTier, Android save import)
+        timeout-minutes: 5
+        run: python -I tools/apply-fork-patches.py
+
       - uses: actions/setup-java@v5
         timeout-minutes: 5
         with:
@@ -115,13 +122,30 @@ jobs:
           build: build/vita3k-android
           ffmpeg: ffmpeg-android-arm64.zip
 
+      # EasyTier's FFI for online play (docs/EASYTIER.md): cross-compiled with the NDK's
+      # clang wrappers into build/easytier-android/arm64-v8a/, and EASYTIER_FFI_DIR has
+      # add_game copy it into bin/, from where the jniLibs step below packs it into the
+      # APK beside libss-delta.so
+      - uses: arduino/setup-protoc@v3
+        timeout-minutes: 5
+        with:
+          version: '35.1'
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: EasyTier FFI (online play)
+        timeout-minutes: 30
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.95
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          python tools/build-easytier-ffi.py --android --ndk "$NDK" --output build/easytier-android
+
       - name: Configure Android
         timeout-minutes: 31
         run: |
           python -I tools/ci-retry.py --attempts 3 --minutes 10 -- cmake -S third_party/vita3k -B build/vita3k-android -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a \
             -DANDROID_PLATFORM=28 -DCMAKE_BUILD_TYPE=RelWithDebInfo -DVITA3K_GAMES_ONLY=ON \
-            -DUSE_DISCORD_RICH_PRESENCE=OFF
+            -DUSE_DISCORD_RICH_PRESENCE=OFF -DEASYTIER_FFI_DIR=build/easytier-android
 
       - name: Build libss-delta.so (NDK, games only)
         run: |
@@ -212,6 +236,13 @@ jobs:
         timeout-minutes: 10
         with:
           submodules: recursive
+
+
+      # ss-delta's own work on the vita3k fork (EasyTier's online play, the Android save
+      # import), kept as patches over the submodule's commit
+      - name: Fork patches (EasyTier, Android save import)
+        timeout-minutes: 5
+        run: python -I tools/apply-fork-patches.py
 
       - uses: actions/setup-python@v6
         timeout-minutes: 5
@@ -319,6 +350,13 @@ jobs:
         with:
           submodules: recursive
 
+
+      # ss-delta's own work on the vita3k fork (EasyTier's online play, the Android save
+      # import), kept as patches over the submodule's commit
+      - name: Fork patches (EasyTier, Android save import)
+        timeout-minutes: 5
+        run: python -I tools/apply-fork-patches.py
+
       - name: Python 3.12 (the setup's own, python-build-standalone; the SDK has 3.9)
         timeout-minutes: 10
         run: |
@@ -423,6 +461,13 @@ jobs:
         timeout-minutes: 10
         with:
           submodules: recursive
+
+
+      # ss-delta's own work on the vita3k fork (EasyTier's online play, the Android save
+      # import), kept as patches over the submodule's commit
+      - name: Fork patches (EasyTier, Android save import)
+        timeout-minutes: 5
+        run: python -I tools/apply-fork-patches.py
 
       - uses: actions/setup-python@v6
         timeout-minutes: 5

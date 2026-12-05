@@ -50,6 +50,47 @@ On Linux and macOS the same command builds `ss-delta.x86_64` or
 `ss-delta.arm64` (the games only). The release workflow
 (`.github/workflows/release.yml`) shows each platform's build exactly.
 
+### Online play (optional)
+
+Ad Hoc Play over the internet without a VPN (`network = online`) needs EasyTier's
+FFI library next to the game. Build it once after the game:
+
+```
+python tools/build-easytier-ffi.py --bin-dir build/vita3k/bin/RelWithDebInfo
+```
+
+It needs Rust (`cargo`) and a C/C++ toolchain; the script clones EasyTier at
+the commit the integration was written against and copies
+`easytier_ffi.dll` / `libeasytier_ffi.so` / `libeasytier_ffi.dylib` next to
+the executable. The game loads it at run time; without it only online mode is
+unavailable. See [EASYTIER](EASYTIER.md).
+
+Android has no folder next to an executable: its FFI goes into the APK.
+The one command for the whole APK — the FFI, the game's library and the
+Gradle build, in the release workflow's order — is:
+
+```
+tools/build-android-apk.sh --debug
+```
+
+It needs `cmake`, `ninja`, a JDK, Python, `protoc`, Rust and the SDK/NDK
+(`ANDROID_HOME`, `NDK_HOME`); it inits the missing submodules, and it derives
+the NDK's clang wrappers itself, so nothing Rust-side has to be exported first.
+The manual steps:
+
+Cross-compile the FFI after the NDK step and pass the folder to CMake, which
+copies it into `bin/` beside `libss-delta.so`, from where the jniLibs step
+packs it:
+
+```
+python tools/build-easytier-ffi.py --android --ndk "$NDK_HOME" --output build/easytier-android
+cmake ... -DEASYTIER_FFI_DIR=build/easytier-android
+```
+
+The release workflow does this for the APK it publishes. A local APK without
+the library still runs; online mode then logs an error at start. Details and
+the manual jniLibs layout: [EASYTIER](EASYTIER.md#3-android).
+
 ## Installing your game into a build
 
 ```

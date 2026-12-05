@@ -9,6 +9,19 @@ game must be the same ss-delta release, 0.5.2 or newer.
 At home, in one network, none of this is needed: `network = lan` alone finds
 the others ([Ad Hoc Play](INSTALLING.md#ad-hoc-play)).
 
+## Without a VPN: EasyTier
+
+`network = online` does the same over the internet without a VPN and without
+creating a virtual network card: ss-delta runs EasyTier in no-tun mode inside
+the game and bridges its P2P sockets to it. Every player enters the same
+room code; the host creates the room in the game as usual. See
+[EASYTIER](EASYTIER.md) for the setup, the EasyTier FFI library and the
+troubleshooting.
+
+It works on Android too, with the FFI library inside the APK: the settings are
+on the same Multiplayer page, and `ss-delta.ini` lives in the app's files
+folder ([EASYTIER](EASYTIER.md#3-android)). A PC and a phone join the same room.
+
 ## How it works
 
 The VPN gives each machine a second address, in the VPN's network. Over most
